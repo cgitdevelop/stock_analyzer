@@ -13,7 +13,7 @@ from api_client import ApiClient
 from data_manager import DataManager
 from plotly_plotter import PlotlyPlotter
 import plotly.graph_objects as go
-import time
+import pandas as pd
 import streamlit as st
 
 st.set_page_config(layout="wide") #Wide layout for dashboard
@@ -26,17 +26,39 @@ def fetch_stock_data(stock):
     data_stock = ApiClient(stock)
     return data_stock.data_request()
 
+@st.cache_data(ttl=86400, show_spinner="Loading S&P 500 tickers...")
+def get_sp500_tickers():
+    url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+    tables = pd.read_html(url, storage_options={'User-Agent': 'Mozilla/5.0'})
+    df_sp500 = tables[0]
+    return sorted(df_sp500['Symbol'].tolist())
 
+#User selection from S&P 500 list or custom tickers
+sp500_tickers = get_sp500_tickers()
+col1, col2 = st.columns([4, 1], vertical_alignment="bottom") #it creates 2 columns to show Analyze button
 
-#User query for getting stock names
-user_query = st.text_input("Which stocks do you want to analyze? (separated by commas)")
-if user_query:
-    list_stocks = [stock.strip().upper() for stock in user_query.split(',')]
+with col1:
+    raw_stocks = st.multiselect(
+        "Which stocks do you want to analyze?",
+        options=sp500_tickers,
+        placeholder="Search S&P 500 or type any ticker and press Enter (e.g., NOK)...",
+        accept_new_options=True
+    )
 
+with col2:
+    analyze_clicked = st.button("Analyze", use_container_width=True)
 
-    if st.button("Analyze"):
+# Split comma-separated entries, normalize (trim, uppercase), and deduplicate preserving order
+list_stocks = list(dict.fromkeys(
+    part.strip().upper()
+    for entry in raw_stocks
+    for part in entry.split(',')
+    if part.strip() #It avoids the error of creating one entry with 2 stocks not readable by the API
+))
+
+if list_stocks:
+    if analyze_clicked:
         data_manager = DataManager()
-
         #Initialize multi-stock plot if there are multiple stocks
         if len(list_stocks) > 1:
             fig_master = go.Figure()
