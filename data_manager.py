@@ -8,7 +8,8 @@ Used to create a DataFrame from the data obtained with the API
 import pandas as pd
 
 class DataManager:
-    def dataframe_creation(self, data, stock):
+    @staticmethod
+    def dataframe_creation(data, stock):
         # Copy to avoid mutating Streamlit's cached DataFrame
         stock_df = data.copy()
         # Ensure ascending chronological order
@@ -20,9 +21,10 @@ class DataManager:
         stock_df['Date'] = stock_df['Date'].dt.tz_localize(None)
         return stock_df
 
-    def addition_new_data(self, stock_df, stock, start_date=None, end_date=None):
-        #Remove initial NaN
-        stock_df = stock_df.dropna()
+    @staticmethod
+    def addition_new_data(stock_df, stock, start_date=None, end_date=None):
+        # Remove initial NaN only if the Close price is missing
+        stock_df = stock_df.dropna(subset=[f'{stock} close value'])
 
         #Calculate indicators on FULL history (so SMA 50 and RSI are accurate from day 1 of the selected range)
         stock_df[f'{stock} SMA 20'] = stock_df[f'{stock} close value'].rolling(window=20).mean().round(2)

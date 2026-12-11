@@ -6,14 +6,9 @@ Script to analyze history of stocks
 - DataManager is used to gather the data as a DF
 - PlotlyPlotter is used to create the plots
 """
-
-import calendar
-from datetime import date, timedelta
 from api_client import ApiClient
 from data_manager import DataManager
 from plotly_plotter import PlotlyPlotter
-import plotly.graph_objects as go
-import pandas as pd
 import streamlit as st
 from ui_components import init_session_state, render_date_controls, render_chart_guide
 
@@ -72,7 +67,6 @@ if list_stocks and st.session_state.analyzed:
     if start_date >= end_date:
         st.warning("Start date must be earlier than end date.")
     else:
-        data_manager = DataManager()
         if len(list_stocks) > 1:
             st.subheader("Multistock Performance Comparison (Base 100)")
             plotly_plot_master = PlotlyPlotter()
@@ -98,9 +92,9 @@ if list_stocks and st.session_state.analyzed:
 
         ### Creation of the dataframe ###
             # Create df
-            stock_df = data_manager.dataframe_creation(api_data, stock)
+            stock_df = DataManager.dataframe_creation(api_data, stock)
             # Add variation column
-            df_new_column = data_manager.addition_new_data(stock_df, stock, start_date, end_date)
+            df_new_column = DataManager.addition_new_data(stock_df, stock, start_date, end_date)
             if df_new_column.empty:
                 st.warning(f"No available data for {stock} between {start_date} and {end_date}.")
                 continue

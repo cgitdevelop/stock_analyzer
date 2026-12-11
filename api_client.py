@@ -24,9 +24,13 @@ class ApiClient:
 
     @staticmethod
     def get_sp500_tickers():
-        url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-        tables = pd.read_html(url, storage_options={'User-Agent': 'Mozilla/5.0'})
-        df_sp500 = tables[0]
-        df_sp500['Symbol'] = df_sp500['Symbol'].str.replace('.', '-', regex=False)
-        df_sp500 = df_sp500.sort_values('Symbol')
-        return dict(zip(df_sp500['Symbol'], df_sp500['Security']))
+        try:
+            url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+            tables = pd.read_html(url, storage_options={'User-Agent': 'Mozilla/5.0'})
+            df_sp500 = tables[0]
+            df_sp500['Symbol'] = df_sp500['Symbol'].str.replace('.', '-', regex=False)
+            df_sp500 = df_sp500.sort_values('Symbol')
+            return dict(zip(df_sp500['Symbol'], df_sp500['Security']))
+        except Exception as e:
+            print(f"Error loading S&P 500 tickers: {e}")
+            return {}

@@ -1,5 +1,5 @@
 """
-Used to generate de plots
+Used to generate the plots
 """
 
 import plotly.graph_objects as go
@@ -7,6 +7,16 @@ from plotly.subplots import make_subplots
 
 
 class PlotlyPlotter:
+    XAXIS_STYLE = dict(
+        showgrid=True,
+        gridwidth=1,
+        gridcolor="rgba(255, 255, 255, 0.2)",
+        griddash="dot",
+        showspikes=True,
+        spikemode="across",
+        spikecolor="gray",
+        spikethickness=1
+    )
     def __init__(self):
         self.fig = self._create_master_figure()
 
@@ -17,19 +27,11 @@ class PlotlyPlotter:
             template="plotly_dark",
             height=500,
             margin=dict(t=20)
-        )
-        fig.update_xaxes(
-            showgrid=True,
-            gridwidth=1,
-            gridcolor="rgba(255, 255, 255, 0.2)",
-            griddash="dot",
-            showspikes=True,
-            spikemode="across",
-            spikecolor="gray",
-            spikethickness=1
-        )
+        ),
+        fig.update_xaxes(**PlotlyPlotter.XAXIS_STYLE)
         return fig
 
+    @staticmethod
     def create_static_dashboard(df, stock):
         #Extract start and end dates from DataFrame
         start_date = df['Date'].min().strftime('%Y-%m-%d')
@@ -90,14 +92,8 @@ class PlotlyPlotter:
                 xanchor="left",
                 x=fig.layout.xaxis2.domain[0]
             )
-        )
-        fig.update_xaxes(
-            showgrid=True,
-            gridwidth=1,
-            gridcolor="rgba(255, 255, 255, 0.2)",
-            griddash="dot",
-            showspikes=True, spikemode="across", spikecolor="gray", spikethickness=1
-        )
+        ),
+        fig.update_xaxes(**PlotlyPlotter.XAXIS_STYLE)
         return fig
 
 
