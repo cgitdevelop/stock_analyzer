@@ -54,7 +54,6 @@ class DataManager:
         ).round(2)
 
         stock_df = stock_df.reset_index(drop=True)
-        stock_df.to_csv(f"{stock}_data.csv")
         return stock_df
 
 
