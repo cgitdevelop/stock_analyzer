@@ -32,7 +32,7 @@ class PlotlyPlotter:
         return fig
 
     @staticmethod
-    def create_static_dashboard(df, stock):
+    def create_static_dashboard(df, stock, moves_df=None):
         #Extract start and end dates from DataFrame
         start_date = df['Date'].min().strftime('%Y-%m-%d')
         end_date = df['Date'].max().strftime('%Y-%m-%d')
@@ -61,6 +61,69 @@ class PlotlyPlotter:
                        line=dict(color="orange", dash="dash")),
             row=1, col=1
         )
+
+        # Significant moves markers on the Price panel
+        if moves_df is not None and not moves_df.empty:
+            up_moves = moves_df[moves_df[f'{stock} daily return'] >= 0]
+            down_moves = moves_df[moves_df[f'{stock} daily return'] < 0]
+
+            if not up_moves.empty:
+                fig.add_trace(
+                    go.Scatter(
+                        x=up_moves['Date'],
+                        y=up_moves[f'{stock} close value'],
+                        name="Surge ▲",
+                        mode="markers",
+                        marker=dict(
+                            symbol="triangle-up",
+                            size=11,
+                            color="#00e676",
+                            line=dict(color="black", width=1)
+                        ),
+                        customdata=up_moves[
+                            [f'{stock} daily return', f'{stock} z_score', f'{stock} volume ratio', 'Duration']],
+                        hovertemplate=(
+                            "<b>%{x|%Y-%m-%d}</b><br>"
+                            "Duration: %{customdata[3]}d<br>"
+                            "Start Close: %{y:.2f}<br>"
+                            "Total Change: +%{customdata[0]:.2f}%<br>"
+                            "Peak Z-Score: %{customdata[1]:.2f}σ<br>"
+                            "Peak Volume: %{customdata[2]:.2f}x avg"
+                            "<extra>Significant Surge</extra>"
+                        )
+                    ),
+                    row=1, col=1
+                )
+
+            if not down_moves.empty:
+                fig.add_trace(
+                    go.Scatter(
+                        x=down_moves['Date'],
+                        y=down_moves[f'{stock} close value'],
+                        name="Drop ▼",
+                        mode="markers",
+                        marker=dict(
+                            symbol="triangle-down",
+                            size=11,
+                            color="#ff5252",
+                            line=dict(color="black", width=1)
+                        ),
+                        customdata=down_moves[
+                            [f'{stock} daily return', f'{stock} z_score', f'{stock} volume ratio', 'Duration']],
+                        hovertemplate=(
+                            "<b>%{x|%Y-%m-%d}</b><br>"
+                            "Duration: %{customdata[3]}d<br>"
+                            "Start Close: %{y:.2f}<br>"
+                            "Total Change: %{customdata[0]:.2f}%<br>"
+                            "Peak Z-Score: %{customdata[1]:.2f}σ<br>"
+                            "Peak Volume: %{customdata[2]:.2f}x avg"
+                            "<extra>Significant Drop</extra>"
+                        )
+                    ),
+                    row=1, col=1
+                )
+
+
         #Right Panel (row=1, col=2): Momentum (RSI)
         fig.add_trace(
             go.Scatter(x=df['Date'], y=df[f'{stock} RSI'], name="RSI (14)", mode="lines", line=dict(color="magenta",width=2),legend="legend2"),

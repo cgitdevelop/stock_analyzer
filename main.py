@@ -10,7 +10,7 @@ from api_client import ApiClient
 from data_manager import DataManager
 from plotly_plotter import PlotlyPlotter
 import streamlit as st
-from ui_components import init_session_state, render_date_controls, render_chart_guide
+from ui_components import (init_session_state,render_analysis_controls,render_chart_guide,render_significant_moves)
 
 st.set_page_config(layout="wide") #Wide layout for dashboard
 st.title("My stock analyzer")
@@ -44,8 +44,8 @@ with col2:
     analyze_clicked = st.button("Analyze", use_container_width=True)
 
 
-#Quick period & custom date controls
-start_date, end_date = render_date_controls()
+# Quick period, custom dates & significant move filters
+start_date, end_date, z_threshold, require_high_volume = render_analysis_controls()
 
 
 #Normalize stock list
@@ -105,9 +105,16 @@ if list_stocks and st.session_state.analyzed:
                 plotly_plot_master.create_multi_line_plot(df_new_column, f'{stock} base 100', stock)
                 space_base_100.plotly_chart(plotly_plot_master.fig, use_container_width=True)
 
-            #Render of individual plot
-            fig_dashboard = PlotlyPlotter.create_static_dashboard(df_new_column, stock)
+            # Detect significant moves and render individual plot + table
+            moves_df = DataManager.get_significant_moves(
+                df_new_column,
+                stock,
+                z_threshold=z_threshold,
+                require_high_volume=require_high_volume
+            )
+            fig_dashboard = PlotlyPlotter.create_static_dashboard(df_new_column, stock, moves_df)
             st.plotly_chart(fig_dashboard, use_container_width=True)
+            render_significant_moves(moves_df, stock)
 
 
 

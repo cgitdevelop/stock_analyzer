@@ -13,6 +13,7 @@ MONTHS = {
     9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec"
 }
 PERIOD_OPTIONS = {"6M": 182, "1Y": 365, "2Y": 730, "5Y": 1825, "Max": None}
+SENSITIVITY_OPTIONS = {"Relaxed": 1.5, "Normal": 2.0, "Strict": 2.5}
 
 
 def _set_date_state(prefix, target_date):
@@ -40,6 +41,10 @@ def init_session_state():
         st.session_state.quick_period = "1Y"
     if "analyzed" not in st.session_state:
         st.session_state.analyzed = False
+    if "move_sensitivity" not in st.session_state:
+        st.session_state.move_sensitivity = "Normal"
+    if "require_high_volume" not in st.session_state:
+        st.session_state.require_high_volume = True
 
 
 def _on_period_change():
@@ -82,8 +87,8 @@ def _date_selector(title, prefix):
     return date(year, month, day)
 
 
-def render_date_controls():
-    ctrl_col1, ctrl_col2, _ = st.columns([2, 2, 3], vertical_alignment="center")
+def render_analysis_controls():
+    ctrl_col1, ctrl_col2, ctrl_col3, _ = st.columns([2, 2, 2, 1], vertical_alignment="center")
 
     with ctrl_col1:
         st.segmented_control(
@@ -102,7 +107,23 @@ def render_date_controls():
             start_date = _date_selector("Start (Year / Month / Day)", "start")
             end_date = _date_selector("End (Year / Month / Day)", "end")
 
-    return start_date, end_date
+    vol_tag = "High Vol" if st.session_state.require_high_volume else "Any Vol"
+    with ctrl_col3:
+        with st.popover(f"⚡ Moves: {st.session_state.move_sensitivity} · {vol_tag}"):
+            sensitivity = st.radio(
+                "Sensitivity (Z-Score threshold)",
+                options=list(SENSITIVITY_OPTIONS.keys()),
+                horizontal=True,
+                key="move_sensitivity"
+            )
+            st.caption("Relaxed: |Z| ≥ 1.5σ · Normal: |Z| ≥ 2.0σ · Strict: |Z| ≥ 2.5σ")
+            require_high_volume = st.toggle(
+                "Require high volume (≥ 1.5x 20d avg)",
+                key="require_high_volume"
+            )
+
+    z_threshold = SENSITIVITY_OPTIONS[sensitivity]
+    return start_date, end_date, z_threshold, require_high_volume
 
 
 def render_chart_guide():
@@ -115,6 +136,7 @@ def render_chart_guide():
                 * **Close Price (white):** Closing price for each trading session.
                 * **SMA 20 (dotted cyan):** 20-day Simple Moving Average (~1 month). Tracks the **short-term** trend.
                 * **SMA 50 (dashed orange):** 50-day Simple Moving Average (~2.5 months). Tracks the **medium-term** trend.
+                * **Markers (▲ green / ▼ red):** Statistically unusual daily moves (based on Z-Score and volume filters). Hover over any marker for details.
                 * *Quick read:* When SMA 20 crosses above SMA 50, it often signals bullish momentum; crossing below suggests weakness or a downtrend.
                 """
             )
@@ -127,3 +149,38 @@ def render_chart_guide():
                 * **Green line (30 — Oversold):** The stock has dropped sharply; it may signal selling exhaustion and a potential bounce.
                 """
             )
+
+def render_significant_moves(moves_df, stock):
+    count = len(moves_df)
+    with st.expander(f"⚡ Significant Moves — {stock} ({count} detected)"):
+        if moves_df.empty:
+            st.info(
+                "No significant moves detected in this period with the current settings. "
+                "Try switching to Relaxed sensitivity or turning off the high-volume filter."
+            )
+            return
+
+        display_df = moves_df[[
+            'Date',
+            'Duration',
+            f'{stock} close value',
+            f'{stock} daily return',
+            f'{stock} z_score',
+            f'{stock} volume ratio'
+        ]].copy()
+
+        display_df['Date'] = display_df['Date'].dt.strftime('%Y-%m-%d')
+        display_df.columns = ['Start Date', 'Days', 'Close', 'Change (%)', 'Peak Z-Score', 'Peak Volume']
+
+        st.dataframe(
+            display_df,
+            hide_index=True,
+            use_container_width=True,
+            column_config={
+                "Days": st.column_config.NumberColumn(format="%dd"),
+                "Close": st.column_config.NumberColumn(format="%.2f"),
+                "Change (%)": st.column_config.NumberColumn(format="%.2f%%"),
+                "Peak Z-Score": st.column_config.NumberColumn(format="%.2f"),
+                "Peak Volume": st.column_config.NumberColumn(format="%.2fx"),
+            }
+        )
