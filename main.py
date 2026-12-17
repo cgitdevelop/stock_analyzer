@@ -11,6 +11,7 @@ from data_manager import DataManager
 from plotly_plotter import PlotlyPlotter
 import streamlit as st
 from ui_components import (init_session_state,render_analysis_controls,render_chart_guide,render_significant_moves)
+from news_client import NewsClient
 
 st.set_page_config(layout="wide") #Wide layout for dashboard
 st.title("My stock analyzer")
@@ -27,6 +28,22 @@ def fetch_stock_data(stock):
 def get_sp500_tickers():
     return ApiClient.get_sp500_tickers()
 
+def _get_finnhub_api_key():
+    try:
+        return st.secrets["FINNHUB_API_KEY"]
+    except Exception:
+        return None
+
+@st.cache_data(ttl=86400, show_spinner="Fetching company news...")
+def fetch_company_news(symbol, from_date, to_date, company_name=""):
+    api_key = _get_finnhub_api_key()
+    if not api_key:
+        raise ValueError("FINNHUB_API_KEY not found in .streamlit/secrets.toml")
+    print(f"[Finnhub] Requesting news for {symbol} ({from_date} -> {to_date})")
+    client = NewsClient(api_key)
+    return client.get_company_news(symbol, from_date, to_date, company_name=company_name)
+
+
 #Stock selection from S&P 500 list
 sp500_tickers = get_sp500_tickers()
 col1, col2 = st.columns([4, 1], vertical_alignment="bottom") #it creates 2 columns to show Analyze button
@@ -41,7 +58,7 @@ with col1:
     )
 
 with col2:
-    analyze_clicked = st.button("Analyze", use_container_width=True)
+    analyze_clicked = st.button("Analyze", width="stretch")
 
 
 # Quick period, custom dates & significant move filters
@@ -103,7 +120,7 @@ if list_stocks and st.session_state.analyzed:
             #Add data in plot Base 100
             if len(list_stocks) > 1:
                 plotly_plot_master.create_multi_line_plot(df_new_column, f'{stock} base 100', stock)
-                space_base_100.plotly_chart(plotly_plot_master.fig, use_container_width=True)
+                space_base_100.plotly_chart(plotly_plot_master.fig, width="stretch")
 
             # Detect significant moves and render individual plot + table
             moves_df = DataManager.get_significant_moves(
@@ -113,8 +130,9 @@ if list_stocks and st.session_state.analyzed:
                 require_high_volume=require_high_volume
             )
             fig_dashboard = PlotlyPlotter.create_static_dashboard(df_new_column, stock, moves_df)
-            st.plotly_chart(fig_dashboard, use_container_width=True)
-            render_significant_moves(moves_df, stock)
+            st.plotly_chart(fig_dashboard, width="stretch")
+            render_significant_moves(moves_df,stock,fetch_company_news,company_name=sp500_tickers.get(stock, "")
+        )
 
 
 

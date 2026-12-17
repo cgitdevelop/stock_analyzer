@@ -5,6 +5,7 @@ Reusable Streamlit UI components and session state helpers
 import calendar
 from datetime import date, timedelta
 import streamlit as st
+from news_client import NewsClient
 
 MIN_ALLOWED_DATE = date(1970, 1, 1)
 MONTHS = {
@@ -14,6 +15,7 @@ MONTHS = {
 }
 PERIOD_OPTIONS = {"6M": 182, "1Y": 365, "2Y": 730, "5Y": 1825, "Max": None}
 SENSITIVITY_OPTIONS = {"Relaxed": 1.5, "Normal": 2.0, "Strict": 2.5}
+MAX_DISPLAY_NEWS = 15
 
 
 def _set_date_state(prefix, target_date):
@@ -45,7 +47,8 @@ def init_session_state():
         st.session_state.move_sensitivity = "Normal"
     if "require_high_volume" not in st.session_state:
         st.session_state.require_high_volume = True
-
+    if "news_loaded" not in st.session_state:
+        st.session_state.news_loaded = set()
 
 def _on_period_change():
     selected = st.session_state.quick_period
@@ -150,7 +153,12 @@ def render_chart_guide():
                 """
             )
 
-def render_significant_moves(moves_df, stock):
+def _escape_markdown(text):
+    # Prevent Streamlit from rendering '$' in financial headlines as LaTeX math
+    return text.replace("$", r"\$")
+
+
+def render_significant_moves(moves_df, stock, fetch_news_fn, company_name=""):
     count = len(moves_df)
     with st.expander(f"⚡ Significant Moves — {stock} ({count} detected)"):
         if moves_df.empty:
@@ -175,7 +183,7 @@ def render_significant_moves(moves_df, stock):
         st.dataframe(
             display_df,
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             column_config={
                 "Days": st.column_config.NumberColumn(format="%dd"),
                 "Close": st.column_config.NumberColumn(format="%.2f"),
@@ -184,3 +192,93 @@ def render_significant_moves(moves_df, stock):
                 "Peak Volume": st.column_config.NumberColumn(format="%.2fx"),
             }
         )
+
+        st.divider()
+        st.markdown("**Investigate News Catalyst**")
+
+        move_options = {}
+        for _, row in moves_df.iterrows():
+            start_str = row['Date'].strftime('%Y-%m-%d')
+            ret_val = row[f'{stock} daily return']
+            sign = "+" if ret_val >= 0 else ""
+            label = (
+                f"{start_str} ({int(row['Duration'])}d · "
+                f"{sign}{ret_val:.2f}% · "
+                f"Z: {row[f'{stock} z_score']:.2f}σ)"
+            )
+            move_options[label] = row
+
+        col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
+        with col_sel:
+            selected_label = st.selectbox(
+                "Select a move to inspect news",
+                options=list(move_options.keys()),
+                key=f"move_select_{stock}",
+                label_visibility="collapsed"
+            )
+        with col_btn:
+            fetch_clicked = st.button(
+                "📰 Fetch news",
+                key=f"fetch_news_btn_{stock}",
+                width="stretch"
+            )
+
+        selected_row = move_options[selected_label]
+        from_date, to_date = NewsClient.calculate_news_window(
+            selected_row['Date'], selected_row['End Date']
+        )
+        from_str = from_date.strftime('%Y-%m-%d')
+        to_str = to_date.strftime('%Y-%m-%d')
+
+        if from_date < date.today() - timedelta(days=365):
+            st.caption("⚠️ Note: Finnhub's free tier only covers the last 12 months. Older dates may return no news.")
+
+        request_key = (stock, from_str, to_str)
+        if fetch_clicked:
+            st.session_state.news_loaded.add(request_key)
+
+        if request_key in st.session_state.news_loaded:
+            try:
+                articles = fetch_news_fn(stock, from_str, to_str, company_name)
+            except Exception as e:
+                st.error(f"Could not fetch news: {e}")
+                st.session_state.news_loaded.discard(request_key)
+                return
+
+            if not articles:
+                st.info(f"No company news found on Finnhub for {stock} between {from_str} and {to_str}.")
+                return
+
+            total = len(articles)
+            show_all = False
+            if total > MAX_DISPLAY_NEWS:
+                col_cap, col_chk = st.columns([3, 1], vertical_alignment="center")
+                col_cap.caption(
+                    f"Found **{total}** unique articles ({from_str} → {to_str}). "
+                    f"Showing top {MAX_DISPLAY_NEWS} most relevant (balanced across days)."
+                )
+                show_all = col_chk.checkbox("Show all", key=f"show_all_news_{stock}_{from_str}")
+            else:
+                st.caption(f"Found **{total}** unique articles ({from_str} → {to_str}).")
+
+            visible_articles = (
+                articles if show_all
+                else NewsClient.select_top_news(articles, limit=MAX_DISPLAY_NEWS)
+            )
+            container_height = 420 if len(visible_articles) > 3 else None
+
+            with st.container(height=container_height, border=True):
+                for idx, art in enumerate(visible_articles):
+                    headline = _escape_markdown(art["headline"])
+                    if art["url"]:
+                        st.markdown(f"**[{headline}]({art['url']})**")
+                    else:
+                        st.markdown(f"**{headline}**")
+
+                    st.caption(f"{art['datetime']} · {art['source']} · Relevance: {art['score']}")
+
+                    if art["summary"]:
+                        st.markdown(_escape_markdown(art["summary"]))
+
+                    if idx < len(visible_articles) - 1:
+                        st.divider()
