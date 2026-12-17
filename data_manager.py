@@ -38,13 +38,17 @@ class DataManager:
         rs = avg_gain / avg_loss
         stock_df[f'{stock} RSI'] = (100 - (100 / (1 + rs))).round(2)
 
-        # Calculate daily return %, rolling Z-Score (20d) and Volume Ratio (20d)
+        # Calculate daily return %, rolling Z-Score (60d prior) and Volume Ratio (60d prior)
         daily_ret = stock_df[f'{stock} close value'].pct_change() * 100
-        ret_mean = daily_ret.rolling(window=20).mean()
-        ret_std = daily_ret.rolling(window=20).std().replace(0, float('nan'))
+        ret_rolling = daily_ret.shift(1).rolling(window=60, min_periods=20)
+        ret_mean = ret_rolling.mean()
+        ret_std = ret_rolling.std().replace(0, float('nan'))
 
         stock_df[f'{stock} daily return'] = daily_ret.round(2)
         stock_df[f'{stock} z_score'] = ((daily_ret - ret_mean) / ret_std).round(2)
+
+        vol_ma = stock_df['Volume'].shift(1).rolling(window=60, min_periods=20).mean().replace(0, float('nan'))
+        stock_df[f'{stock} volume ratio'] = (stock_df['Volume'] / vol_ma).round(2)
 
         vol_ma = stock_df['Volume'].rolling(window=20).mean().replace(0, float('nan'))
         stock_df[f'{stock} volume ratio'] = (stock_df['Volume'] / vol_ma).round(2)

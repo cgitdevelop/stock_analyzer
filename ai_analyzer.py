@@ -115,7 +115,7 @@ class AIAnalyzer:
             f"Start Close: {move_info['start_close']:.2f}\n"
             f"Total Change: {sign}{move_info['total_return_pct']:.2f}%\n"
             f"Peak Z-Score: {move_info['peak_z_score']:.2f}\n"
-            f"Peak Volume Ratio: {move_info['peak_volume_ratio']:.2f}x (vs 20d avg)\n"
+            f"Peak Volume Ratio: {move_info['peak_volume_ratio']:.2f}x (vs 60d avg)\n"
             f"News Window: {move_info['news_window_from']} to {move_info['news_window_to']}\n\n"
             f"Articles ({len(articles)}):\n"
             f"{self._format_articles(articles)}"

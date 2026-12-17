@@ -137,7 +137,7 @@ def render_analysis_controls():
             )
             st.caption("Relaxed: |Z| ≥ 1.5σ · Normal: |Z| ≥ 2.0σ · Strict: |Z| ≥ 2.5σ")
             require_high_volume = st.toggle(
-                "Require high volume (≥ 1.5x 20d avg)",
+                "Require high volume (≥ 1.5x 60d avg)",
                 key="require_high_volume"
             )
 
