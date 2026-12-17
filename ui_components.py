@@ -16,6 +16,20 @@ MONTHS = {
 PERIOD_OPTIONS = {"6M": 182, "1Y": 365, "2Y": 730, "5Y": 1825, "Max": None}
 SENSITIVITY_OPTIONS = {"Relaxed": 1.5, "Normal": 2.0, "Strict": 2.5}
 MAX_DISPLAY_NEWS = 15
+MAX_AI_NEWS = 25
+AI_LANGUAGE_OPTIONS = ["English", "Español"]
+
+CONFIDENCE_META = {
+    "High": {"color": "green", "English": "High", "Español": "Alta"},
+    "Medium": {"color": "orange", "English": "Medium", "Español": "Media"},
+    "Low": {"color": "red", "English": "Low", "Español": "Baja"},
+    "No clear catalyst": {
+        "color": "gray",
+        "English": "No clear catalyst",
+        "Español": "Sin catalizador claro",
+    },
+}
+
 
 
 def _set_date_state(prefix, target_date):
@@ -49,6 +63,8 @@ def init_session_state():
         st.session_state.require_high_volume = True
     if "news_loaded" not in st.session_state:
         st.session_state.news_loaded = set()
+    if "ai_loaded" not in st.session_state:
+        st.session_state.ai_loaded = set()
 
 def _on_period_change():
     selected = st.session_state.quick_period
@@ -157,8 +173,56 @@ def _escape_markdown(text):
     # Prevent Streamlit from rendering '$' in financial headlines as LaTeX math
     return text.replace("$", r"\$")
 
+def _render_ai_analysis_card(analysis, ai_articles, language):
+    is_es = language == "Español"
+    labels = {
+        "title": "Análisis de Catalizador (IA)" if is_es else "AI Catalyst Analysis",
+        "confidence": "Confianza" if is_es else "Confidence",
+        "category": "Categoría" if is_es else "Category",
+        "summary": "Resumen" if is_es else "Summary",
+        "reasoning": "Razonamiento causal" if is_es else "Causal Reasoning",
+        "sources": "Artículos de respaldo" if is_es else "Supporting Articles",
+        "no_sources": (
+            "No se citó ningún artículo como catalizador claro."
+            if is_es else "No specific article cited as a clear driver."
+        ),
+    }
 
-def render_significant_moves(moves_df, stock, fetch_news_fn, company_name=""):
+    conf_key = analysis.get("confidence", "No clear catalyst")
+    conf_info = CONFIDENCE_META.get(conf_key, CONFIDENCE_META["No clear catalyst"])
+    conf_text = conf_info[language]
+    conf_color = conf_info["color"]
+
+    with st.container(border=True):
+        st.markdown(f"**✨ {labels['title']}** — {_escape_markdown(analysis.get('verdict', ''))}")
+        st.markdown(
+            f"**{labels['confidence']}:** :{conf_color}[**{conf_text}**] · "
+            f"**{labels['category']}:** {_escape_markdown(analysis.get('catalyst_type', 'Unknown'))}"
+        )
+        st.markdown(f"**{labels['summary']}:** {_escape_markdown(analysis.get('summary', ''))}")
+        st.markdown(f"**{labels['reasoning']}:** {_escape_markdown(analysis.get('causal_explanation', ''))}")
+
+        key_ids = analysis.get("key_article_ids", [])
+        st.markdown(f"**{labels['sources']}:**")
+        if not key_ids:
+            st.caption(labels["no_sources"])
+        else:
+            for idx in key_ids:
+                art = ai_articles[idx - 1]
+                headline = _escape_markdown(art["headline"])
+                if art["url"]:
+                    st.markdown(f"* [{idx}] **[{headline}]({art['url']})** ({art['date']} · {art['source']})")
+                else:
+                    st.markdown(f"* [{idx}] **{headline}** ({art['date']} · {art['source']})")
+
+def render_significant_moves(
+    moves_df,
+    stock,
+    fetch_news_fn,
+    company_name="",
+    analyze_ai_fn=None,
+    ai_model_name=None
+):
     count = len(moves_df)
     with st.expander(f"⚡ Significant Moves — {stock} ({count} detected)"):
         if moves_df.empty:
@@ -248,6 +312,62 @@ def render_significant_moves(moves_df, stock, fetch_news_fn, company_name=""):
             if not articles:
                 st.info(f"No company news found on Finnhub for {stock} between {from_str} and {to_str}.")
                 return
+
+            # AI Catalyst Analysis panel
+            st.markdown("**AI Catalyst Analysis**")
+            col_lang, col_ai_btn = st.columns([2, 2], vertical_alignment="bottom")
+            with col_lang:
+                ai_language = st.radio(
+                    "AI output language",
+                    options=AI_LANGUAGE_OPTIONS,
+                    horizontal=True,
+                    key=f"ai_lang_{stock}_{from_str}_{to_str}",
+                )
+            with col_ai_btn:
+                ai_clicked = st.button(
+                    "✨ Analyze catalyst with AI",
+                    key=f"ai_btn_{stock}_{from_str}_{to_str}",
+                    width="stretch",
+                    disabled=(analyze_ai_fn is None or not ai_model_name),
+                )
+
+            ai_articles = NewsClient.select_top_news(articles, limit=MAX_AI_NEWS)
+
+            if ai_model_name:
+                st.caption(
+                    f"Model: `{ai_model_name}` · Analyzes top {len(ai_articles)} "
+                    f"filtered articles (balanced across days)."
+                )
+            else:
+                st.caption(
+                    "⚠️ Configure `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` in "
+                    "`.streamlit/secrets.toml` to enable AI analysis."
+                )
+
+            ai_request_key = (stock, from_str, to_str, ai_language, ai_model_name or "")
+            if ai_clicked:
+                st.session_state.ai_loaded.add(ai_request_key)
+
+            if ai_request_key in st.session_state.ai_loaded and analyze_ai_fn and ai_model_name:
+                move_info = {
+                    "start_date": selected_row['Date'].strftime('%Y-%m-%d'),
+                    "end_date": selected_row['End Date'].strftime('%Y-%m-%d'),
+                    "duration_days": int(selected_row['Duration']),
+                    "start_close": float(selected_row[f'{stock} close value']),
+                    "total_return_pct": float(selected_row[f'{stock} daily return']),
+                    "peak_z_score": float(selected_row[f'{stock} z_score']),
+                    "peak_volume_ratio": float(selected_row[f'{stock} volume ratio']),
+                    "news_window_from": from_str,
+                    "news_window_to": to_str,
+                }
+                try:
+                    analysis = analyze_ai_fn(stock, company_name, move_info, ai_articles, ai_language)
+                    _render_ai_analysis_card(analysis, ai_articles, ai_language)
+                except Exception as e:
+                    st.error(f"Could not run AI analysis: {e}")
+                    st.session_state.ai_loaded.discard(ai_request_key)
+
+            st.divider()
 
             total = len(articles)
             show_all = False

@@ -12,6 +12,7 @@ from plotly_plotter import PlotlyPlotter
 import streamlit as st
 from ui_components import (init_session_state,render_analysis_controls,render_chart_guide,render_significant_moves)
 from news_client import NewsClient
+from ai_analyzer import AIAnalyzer
 
 st.set_page_config(layout="wide") #Wide layout for dashboard
 st.title("My stock analyzer")
@@ -42,6 +43,57 @@ def fetch_company_news(symbol, from_date, to_date, company_name=""):
     print(f"[Finnhub] Requesting news for {symbol} ({from_date} -> {to_date})")
     client = NewsClient(api_key)
     return client.get_company_news(symbol, from_date, to_date, company_name=company_name)
+
+def _get_ai_config():
+    try:
+        return {
+            "api_key": st.secrets["AI_API_KEY"],
+            "base_url": st.secrets["AI_BASE_URL"],
+            "model": st.secrets["AI_MODEL"],
+        }
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=86400, show_spinner="Analyzing catalyst with AI...")
+def _cached_ai_analysis(symbol, company_name, move_info, articles, language, base_url, model):
+    config = _get_ai_config()
+    if not config:
+        raise ValueError(
+            "Missing AI_API_KEY, AI_BASE_URL, or AI_MODEL in .streamlit/secrets.toml"
+        )
+    print(f"[AI] Requesting analysis for {symbol} ({move_info['start_date']}) | model={model} | lang={language}")
+    analyzer = AIAnalyzer(
+        api_key=config["api_key"],
+        base_url=base_url,
+        model=model,
+    )
+    return analyzer.analyze_move(
+        symbol=symbol,
+        company_name=company_name,
+        move_info=move_info,
+        articles=articles,
+        language=language,
+    )
+
+
+def analyze_move_catalyst(symbol, company_name, move_info, articles, language):
+    config = _get_ai_config()
+    if not config:
+        raise ValueError(
+            "Missing AI_API_KEY, AI_BASE_URL, or AI_MODEL in .streamlit/secrets.toml"
+        )
+    return _cached_ai_analysis(
+        symbol,
+        company_name,
+        move_info,
+        articles,
+        language,
+        config["base_url"],
+        config["model"],
+    )
+
+
 
 
 #Stock selection from S&P 500 list
@@ -131,7 +183,14 @@ if list_stocks and st.session_state.analyzed:
             )
             fig_dashboard = PlotlyPlotter.create_static_dashboard(df_new_column, stock, moves_df)
             st.plotly_chart(fig_dashboard, width="stretch")
-            render_significant_moves(moves_df,stock,fetch_company_news,company_name=sp500_tickers.get(stock, "")
+            ai_config = _get_ai_config()
+            render_significant_moves(
+                moves_df,
+                stock,
+                fetch_company_news,
+                company_name=sp500_tickers.get(stock, ""),
+                analyze_ai_fn=analyze_move_catalyst,
+                ai_model_name=ai_config["model"] if ai_config else None
         )
 
 
