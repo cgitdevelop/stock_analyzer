@@ -65,6 +65,8 @@ def init_session_state():
         st.session_state.news_loaded = set()
     if "ai_loaded" not in st.session_state:
         st.session_state.ai_loaded = set()
+    if "active_move" not in st.session_state:
+        st.session_state.active_move = {}
 
 def _on_period_change():
     selected = st.session_state.quick_period
@@ -173,6 +175,14 @@ def _escape_markdown(text):
     # Prevent Streamlit from rendering '$' in financial headlines as LaTeX math
     return text.replace("$", r"\$")
 
+def _centered_cell(text, bold=False, color=None):
+    weight = "font-weight: 600;" if bold else ""
+    color_css = f"color: {color};" if color else ""
+    st.markdown(
+        f"<div style='text-align: center; {weight} {color_css}'>{text}</div>",
+        unsafe_allow_html=True,
+    )
+
 def _render_ai_analysis_card(analysis, ai_articles, language):
     is_es = language == "Español"
     labels = {
@@ -232,173 +242,217 @@ def render_significant_moves(
             )
             return
 
-        display_df = moves_df[[
-            'Date',
-            'Duration',
-            f'{stock} close value',
-            f'{stock} daily return',
-            f'{stock} z_score',
-            f'{stock} volume ratio'
-        ]].copy()
+        active_start = st.session_state.active_move.get(stock)
+        rows_by_date = {}
+        articles = None
+        from_str = ""
+        to_str = ""
 
-        display_df['Date'] = display_df['Date'].dt.strftime('%Y-%m-%d')
-        display_df.columns = ['Start Date', 'Days', 'Close', 'Change (%)', 'Peak Z-Score', 'Peak Volume']
+        # Top split: compact table on the left, AI controls + AI card on the right
+        col_table, col_ai = st.columns([1.0, 1.1], gap="large")
 
-        st.dataframe(
-            display_df,
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "Days": st.column_config.NumberColumn(format="%dd"),
-                "Close": st.column_config.NumberColumn(format="%.2f"),
-                "Change (%)": st.column_config.NumberColumn(format="%.2f%%"),
-                "Peak Z-Score": st.column_config.NumberColumn(format="%.2f"),
-                "Peak Volume": st.column_config.NumberColumn(format="%.2fx"),
-            }
-        )
+        with col_table:
+            col_widths = [1.25, 0.65, 0.9, 1.1, 1.2, 1.2, 1.35]
+            headers = ["Start Date", "Days", "Close", "Change (%)", "Peak Z-Score", "Peak Volume", "News"]
+            table_height = 360 if len(moves_df) > 8 else "content"
 
-        st.divider()
-        st.markdown("**Investigate News Catalyst**")
+            with st.container(height=table_height, border=True):
+                header_cols = st.columns(col_widths, gap="small", vertical_alignment="center")
+                for col, title in zip(header_cols, headers):
+                    with col:
+                        _centered_cell(title, bold=True)
 
-        move_options = {}
-        for _, row in moves_df.iterrows():
-            start_str = row['Date'].strftime('%Y-%m-%d')
-            ret_val = row[f'{stock} daily return']
-            sign = "+" if ret_val >= 0 else ""
-            label = (
-                f"{start_str} ({int(row['Duration'])}d · "
-                f"{sign}{ret_val:.2f}% · "
-                f"Z: {row[f'{stock} z_score']:.2f}σ)"
-            )
-            move_options[label] = row
-
-        col_sel, col_btn = st.columns([3, 1], vertical_alignment="bottom")
-        with col_sel:
-            selected_label = st.selectbox(
-                "Select a move to inspect news",
-                options=list(move_options.keys()),
-                key=f"move_select_{stock}",
-                label_visibility="collapsed"
-            )
-        with col_btn:
-            fetch_clicked = st.button(
-                "📰 Fetch news",
-                key=f"fetch_news_btn_{stock}",
-                width="stretch"
-            )
-
-        selected_row = move_options[selected_label]
-        from_date, to_date = NewsClient.calculate_news_window(
-            selected_row['Date'], selected_row['End Date']
-        )
-        from_str = from_date.strftime('%Y-%m-%d')
-        to_str = to_date.strftime('%Y-%m-%d')
-
-        if from_date < date.today() - timedelta(days=365):
-            st.caption("⚠️ Note: Finnhub's free tier only covers the last 12 months. Older dates may return no news.")
-
-        request_key = (stock, from_str, to_str)
-        if fetch_clicked:
-            st.session_state.news_loaded.add(request_key)
-
-        if request_key in st.session_state.news_loaded:
-            try:
-                articles = fetch_news_fn(stock, from_str, to_str, company_name)
-            except Exception as e:
-                st.error(f"Could not fetch news: {e}")
-                st.session_state.news_loaded.discard(request_key)
-                return
-
-            if not articles:
-                st.info(f"No company news found on Finnhub for {stock} between {from_str} and {to_str}.")
-                return
-
-            # AI Catalyst Analysis panel
-            st.markdown("**AI Catalyst Analysis**")
-            col_lang, col_ai_btn = st.columns([2, 2], vertical_alignment="bottom")
-            with col_lang:
-                ai_language = st.radio(
-                    "AI output language",
-                    options=AI_LANGUAGE_OPTIONS,
-                    horizontal=True,
-                    key=f"ai_lang_{stock}_{from_str}_{to_str}",
-                )
-            with col_ai_btn:
-                ai_clicked = st.button(
-                    "✨ Analyze catalyst with AI",
-                    key=f"ai_btn_{stock}_{from_str}_{to_str}",
-                    width="stretch",
-                    disabled=(analyze_ai_fn is None or not ai_model_name),
+                st.markdown(
+                    "<hr style='margin: 6px 0 8px 0; border: none; border-top: 1px solid rgba(128,128,128,0.4);'>",
+                    unsafe_allow_html=True,
                 )
 
-            ai_articles = NewsClient.select_top_news(articles, limit=MAX_AI_NEWS)
+                for idx, (_, row) in enumerate(moves_df.iterrows()):
+                    start_str = row['Date'].strftime('%Y-%m-%d')
+                    rows_by_date[start_str] = row
 
-            if ai_model_name:
-                st.caption(
-                    f"Model: `{ai_model_name}` · Analyzes top {len(ai_articles)} "
-                    f"filtered articles (balanced across days)."
-                )
+                    ret_val = float(row[f'{stock} daily return'])
+                    sign = "+" if ret_val >= 0 else ""
+                    ret_color = "#00C853" if ret_val >= 0 else "#FF5252"
+
+                    row_from, row_to = NewsClient.calculate_news_window(row['Date'], row['End Date'])
+                    row_req_key = (stock, row_from.strftime('%Y-%m-%d'), row_to.strftime('%Y-%m-%d'))
+                    is_active = (active_start == start_str)
+
+                    row_cols = st.columns(col_widths, gap="small", vertical_alignment="center")
+                    with row_cols[0]:
+                        _centered_cell(start_str)
+                    with row_cols[1]:
+                        _centered_cell(f"{int(row['Duration'])}d")
+                    with row_cols[2]:
+                        _centered_cell(f"{row[f'{stock} close value']:.2f}")
+                    with row_cols[3]:
+                        _centered_cell(f"{sign}{ret_val:.2f}%", bold=True, color=ret_color)
+                    with row_cols[4]:
+                        _centered_cell(f"{row[f'{stock} z_score']:.2f}σ")
+                    with row_cols[5]:
+                        _centered_cell(f"{row[f'{stock} volume ratio']:.2f}x")
+                    with row_cols[6]:
+                        btn_label = "👁️ Viewing" if is_active else "📰 Fetch"
+                        btn_type = "primary" if is_active else "secondary"
+                        if st.button(
+                            btn_label,
+                            key=f"fetch_move_{stock}_{start_str}",
+                            type=btn_type,
+                            width="stretch",
+                        ):
+                            if is_active:
+                                st.session_state.active_move.pop(stock, None)
+                            else:
+                                st.session_state.active_move[stock] = start_str
+                                st.session_state.news_loaded.add(row_req_key)
+                            st.rerun()
+
+                    if idx < len(moves_df) - 1:
+                        st.markdown(
+                            "<hr style='margin: 4px 0; border: none; border-top: 1px solid rgba(128,128,128,0.18);'>",
+                            unsafe_allow_html=True,
+                        )
+
+        selected_row = rows_by_date.get(active_start)
+
+        with col_ai:
+            if selected_row is None:
+                st.info("👈 Click **📰 Fetch** on any row to inspect news and run AI catalyst analysis.")
             else:
-                st.caption(
-                    "⚠️ Configure `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` in "
-                    "`.streamlit/secrets.toml` to enable AI analysis."
+                sel_start_str = selected_row['Date'].strftime('%Y-%m-%d')
+                sel_ret = float(selected_row[f'{stock} daily return'])
+
+                from_date, to_date = NewsClient.calculate_news_window(
+                    selected_row['Date'], selected_row['End Date']
                 )
+                from_str = from_date.strftime('%Y-%m-%d')
+                to_str = to_date.strftime('%Y-%m-%d')
 
-            ai_request_key = (stock, from_str, to_str, ai_language, ai_model_name or "")
-            if ai_clicked:
-                st.session_state.ai_loaded.add(ai_request_key)
+                if from_date < date.today() - timedelta(days=365):
+                    st.caption(
+                        "⚠️ Note: Finnhub's free tier only covers the last 12 months. "
+                        "Older dates may return no news."
+                    )
 
-            if ai_request_key in st.session_state.ai_loaded and analyze_ai_fn and ai_model_name:
-                move_info = {
-                    "start_date": selected_row['Date'].strftime('%Y-%m-%d'),
-                    "end_date": selected_row['End Date'].strftime('%Y-%m-%d'),
-                    "duration_days": int(selected_row['Duration']),
-                    "start_close": float(selected_row[f'{stock} close value']),
-                    "total_return_pct": float(selected_row[f'{stock} daily return']),
-                    "peak_z_score": float(selected_row[f'{stock} z_score']),
-                    "peak_volume_ratio": float(selected_row[f'{stock} volume ratio']),
-                    "news_window_from": from_str,
-                    "news_window_to": to_str,
-                }
-                try:
-                    analysis = analyze_ai_fn(stock, company_name, move_info, ai_articles, ai_language)
-                    _render_ai_analysis_card(analysis, ai_articles, ai_language)
-                except Exception as e:
-                    st.error(f"Could not run AI analysis: {e}")
-                    st.session_state.ai_loaded.discard(ai_request_key)
+                request_key = (stock, from_str, to_str)
+                if request_key in st.session_state.news_loaded:
+                    try:
+                        articles = fetch_news_fn(stock, from_str, to_str, company_name)
+                    except Exception as e:
+                        st.error(f"Could not fetch news: {e}")
+                        st.session_state.news_loaded.discard(request_key)
+                        st.session_state.active_move.pop(stock, None)
+                        articles = None
 
-            st.divider()
+                    if articles is not None and not articles:
+                        st.info(
+                            f"No company news found on Finnhub for {stock} "
+                            f"between {from_str} and {to_str}."
+                        )
+                    elif articles:
+                        ai_articles = NewsClient.select_top_news(articles, limit=MAX_AI_NEWS)
 
+                        # Row 1: Language label + radio buttons inline, tight gap, centered
+                        with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+                            st.markdown("**AI output language**", width="content")
+                            ai_language = st.radio(
+                                "AI output language",
+                                options=AI_LANGUAGE_OPTIONS,
+                                horizontal=True,
+                                key=f"ai_lang_{stock}_{from_str}_{to_str}",
+                                label_visibility="collapsed",
+                                width="content",
+                            )
+
+                        # Row 2: Analyze button + model info inline to the right, centered
+                        with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+                            ai_clicked = st.button(
+                                "✨ Analyze catalyst with AI",
+                                key=f"ai_btn_{stock}_{from_str}_{to_str}",
+                                width="content",
+                                disabled=(analyze_ai_fn is None or not ai_model_name),
+                            )
+                            if ai_model_name:
+                                st.caption(
+                                    f"Model: `{ai_model_name}` · Analyzes top {len(ai_articles)} "
+                                    f"filtered articles ({from_str} → {to_str}).",
+                                    width="content",
+                                )
+                            else:
+                                st.caption(
+                                    "⚠️ Configure `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` in "
+                                    "`.streamlit/secrets.toml`.",
+                                    width="content",
+                                )
+
+                        ai_request_key = (stock, from_str, to_str, ai_language, ai_model_name or "")
+                        if ai_clicked:
+                            st.session_state.ai_loaded.add(ai_request_key)
+
+                        if ai_request_key in st.session_state.ai_loaded and analyze_ai_fn and ai_model_name:
+                            move_info = {
+                                "start_date": sel_start_str,
+                                "end_date": selected_row['End Date'].strftime('%Y-%m-%d'),
+                                "duration_days": int(selected_row['Duration']),
+                                "start_close": float(selected_row[f'{stock} close value']),
+                                "total_return_pct": sel_ret,
+                                "peak_z_score": float(selected_row[f'{stock} z_score']),
+                                "peak_volume_ratio": float(selected_row[f'{stock} volume ratio']),
+                                "news_window_from": from_str,
+                                "news_window_to": to_str,
+                            }
+                            try:
+                                analysis = analyze_ai_fn(
+                                    stock, company_name, move_info, ai_articles, ai_language
+                                )
+                                _render_ai_analysis_card(analysis, ai_articles, ai_language)
+                            except Exception as e:
+                                st.error(f"Could not run AI analysis: {e}")
+                                st.session_state.ai_loaded.discard(ai_request_key)
+
+        # Bottom full-width section (OUTSIDE col_table / col_ai, below the table)
+        if articles:
             total = len(articles)
-            show_all = False
-            if total > MAX_DISPLAY_NEWS:
-                col_cap, col_chk = st.columns([3, 1], vertical_alignment="center")
-                col_cap.caption(
-                    f"Found **{total}** unique articles ({from_str} → {to_str}). "
-                    f"Showing top {MAX_DISPLAY_NEWS} most relevant (balanced across days)."
+            with st.container(border=True):
+                show_news = st.toggle(
+                    f"📰 **Fetched news** (Found {total} unique articles · {from_str} → {to_str})",
+                    value=False,
+                    key=f"expand_news_{stock}_{from_str}_{to_str}",
                 )
-                show_all = col_chk.checkbox("Show all", key=f"show_all_news_{stock}_{from_str}")
-            else:
-                st.caption(f"Found **{total}** unique articles ({from_str} → {to_str}).")
 
-            visible_articles = (
-                articles if show_all
-                else NewsClient.select_top_news(articles, limit=MAX_DISPLAY_NEWS)
-            )
-            container_height = 420 if len(visible_articles) > 3 else None
+                if show_news:
+                    show_all = False
+                    if total > MAX_DISPLAY_NEWS:
+                        col_cap, col_chk = st.columns([3, 1], vertical_alignment="center")
+                        col_cap.caption(
+                            f"Showing top {MAX_DISPLAY_NEWS} most relevant (balanced across days)."
+                        )
+                        show_all = col_chk.checkbox(
+                            "Show all",
+                            key=f"show_all_news_{stock}_{from_str}",
+                        )
 
-            with st.container(height=container_height, border=True):
-                for idx, art in enumerate(visible_articles):
-                    headline = _escape_markdown(art["headline"])
-                    if art["url"]:
-                        st.markdown(f"**[{headline}]({art['url']})**")
-                    else:
-                        st.markdown(f"**{headline}**")
+                    visible_articles = (
+                        articles if show_all
+                        else NewsClient.select_top_news(articles, limit=MAX_DISPLAY_NEWS)
+                    )
+                    container_height = 420 if len(visible_articles) > 3 else "content"
 
-                    st.caption(f"{art['datetime']} · {art['source']} · Relevance: {art['score']}")
+                    with st.container(height=container_height, border=False):
+                        for idx, art in enumerate(visible_articles):
+                            headline = _escape_markdown(art["headline"])
+                            if art["url"]:
+                                st.markdown(f"**[{headline}]({art['url']})**")
+                            else:
+                                st.markdown(f"**{headline}**")
 
-                    if art["summary"]:
-                        st.markdown(_escape_markdown(art["summary"]))
+                            st.caption(
+                                f"{art['datetime']} · {art['source']} · Relevance: {art['score']}"
+                            )
 
-                    if idx < len(visible_articles) - 1:
-                        st.divider()
+                            if art["summary"]:
+                                st.markdown(_escape_markdown(art["summary"]))
+
+                            if idx < len(visible_articles) - 1:
+                                st.divider()
