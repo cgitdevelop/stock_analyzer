@@ -19,7 +19,7 @@ Stock Analyst is an interactive Streamlit dashboard for analyzing S&P 500 equiti
 
 ### 2. Multi-Stage News Filtering Pipeline
 * **Implementation:** Raw articles from Finnhub pass through four stages before display or LLM analysis:
-  1. **Calendar-aware windowing:** Queries 2 calendar days prior to the episode start (3 days for Monday moves to capture Friday after-hours and weekend news) through the episode end date.
+  1. **Calendar-aware windowing:** Queries 2 calendar days prior to the episode start (it takes into account if the previous day is a holiday or a weekend) through the episode end date.
   2. **Relevance scoring:** Ranks articles based on direct ticker or company name mentions in the headline, catalyst keywords (`earnings`, `guidance`, `FDA`, `upgrade`, `lawsuit`, etc.), primary financial outlets (Reuters, Bloomberg, CNBC, WSJ, etc.), and penalties for generic clickbait.
   3. **Near-duplicate filtering:** Sorts by relevance score first, then removes syndicated rewrites with normalized headline similarity $\ge 75\%$ (`difflib.SequenceMatcher`), retaining the highest-scoring version.
   4. **Day-balanced selection:** Uses round-robin sampling by date to select the top-scoring articles across every day in the window (15 for the UI feed, 25 for the AI analyzer).
