@@ -40,6 +40,7 @@ class NewsClient:
 
     COMPANY_NAMES = {
         "GOOGL": ["google"],
+        "GOOG": ["google"],
         "META": ["facebook","instagram"],
     }
 
