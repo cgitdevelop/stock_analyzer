@@ -38,28 +38,23 @@ class NewsClient:
         "group", "limited", "inc", "corp", "co", "ltd", "plc", "nv", "sa", "ag"
     )
 
+    COMPANY_NAMES = {
+        "GOOGL": ["google"],
+        "META": ["facebook","instagram"],
+    }
+
     def __init__(self, api_key):
         self.api_key = api_key
 
     @staticmethod
-    def calculate_news_window(start_date, end_date):
-        """
-        Build a calendar search window around a significant move:
-        - Look back 3 calendar days if the move starts on Monday (captures Fri after-hours & weekend)
-        - Otherwise look back 2 calendar days
-        - Extend until the end of the episode (End Date)
-        """
-        start = start_date.date() if hasattr(start_date, "date") else start_date
+    def calculate_news_window(previous_date, end_date):
+        start = previous_date.date() if hasattr(previous_date, "date") else previous_date
         end = end_date.date() if hasattr(end_date, "date") else end_date
-        lookback_days = 3 if start.weekday() == 0 else 2
-        return start - timedelta(days=lookback_days), end
+        return start, end
 
     @classmethod
     def _extract_company_terms(cls, symbol, company_name=""):
         terms = []
-        if symbol:
-            terms.append(symbol.strip().lower())
-
         if company_name:
             # Remove parenthetical notes like "(Class A)" or "(The)"
             cleaned = re.sub(r"\([^)]*\)", "", company_name).lower()
@@ -74,7 +69,10 @@ class NewsClient:
             if len(brand) >= 2 and brand not in terms:
                 terms.append(brand)
 
-        return terms
+        terms.extend(cls.COMPANY_NAMES.get(symbol, [])) #creates a list of words, and adds it to terms
+
+        return terms #shows all forms in which the company can be named
+
 
     @staticmethod
     def _contains_term(text, term):
@@ -88,16 +86,16 @@ class NewsClient:
         return re.sub(r"\s+", " ", text).strip()
 
     @classmethod
-    def _score_article(cls, headline, summary, source, company_terms):
+    def _score_article(cls, headline, summary, source, symbol, company_terms):
         score = 0
         h_low = headline.lower()
         s_low = summary.lower()
         src_low = source.lower()
 
         # 1. Direct mention of ticker or company name
-        if any(cls._contains_term(h_low, term) for term in company_terms):
+        if any(cls._contains_term(h_low, term) for term in company_terms) or cls._contains_term(headline, symbol):
             score += 3
-        elif any(cls._contains_term(s_low, term) for term in company_terms):
+        elif any(cls._contains_term(s_low, term) for term in company_terms) or cls._contains_term(summary, symbol):
             score += 1
 
         # 2. Catalyst keywords
@@ -196,7 +194,7 @@ class NewsClient:
                 dt_str = "Unknown date"
                 date_str = "Unknown"
 
-            score = self._score_article(headline, summary, source, company_terms)
+            score = self._score_article(headline, summary, source, symbol, company_terms)
 
             scored_candidates.append({
                 "datetime": dt_str,

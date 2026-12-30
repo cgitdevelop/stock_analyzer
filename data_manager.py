@@ -50,8 +50,8 @@ class DataManager:
         vol_ma = stock_df['Volume'].shift(1).rolling(window=60, min_periods=20).mean().replace(0, float('nan'))
         stock_df[f'{stock} volume ratio'] = (stock_df['Volume'] / vol_ma).round(2)
 
-        vol_ma = stock_df['Volume'].rolling(window=20).mean().replace(0, float('nan'))
-        stock_df[f'{stock} volume ratio'] = (stock_df['Volume'] / vol_ma).round(2)
+        # Add new column with date of previous day
+        stock_df['Previous Date'] = stock_df['Date'].shift(1)
 
         # Remove rows with NaN from rolling calculations
         stock_df = stock_df.dropna(subset=[f'{stock} SMA 50', f'{stock} RSI', f'{stock} z_score'])
@@ -97,6 +97,7 @@ class DataManager:
 
             episodes.append({
                 'Date': group['Date'].iloc[0],
+                'Previous Date': group['Previous Date'].iloc[0],
                 'End Date': group['Date'].iloc[-1],
                 'Duration': len(group),
                 f'{stock} close value': group[f'{stock} close value'].iloc[0],

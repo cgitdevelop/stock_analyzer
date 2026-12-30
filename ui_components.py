@@ -275,7 +275,7 @@ def render_significant_moves(
                     sign = "+" if ret_val >= 0 else ""
                     ret_color = "#00C853" if ret_val >= 0 else "#FF5252"
 
-                    row_from, row_to = NewsClient.calculate_news_window(row['Date'], row['End Date'])
+                    row_from, row_to = NewsClient.calculate_news_window(row['Previous Date'], row['End Date'])
                     row_req_key = (stock, row_from.strftime('%Y-%m-%d'), row_to.strftime('%Y-%m-%d'))
                     is_active = (active_start == start_str)
 
@@ -324,7 +324,7 @@ def render_significant_moves(
                 sel_ret = float(selected_row[f'{stock} daily return'])
 
                 from_date, to_date = NewsClient.calculate_news_window(
-                    selected_row['Date'], selected_row['End Date']
+                    selected_row['Previous Date'], selected_row['End Date']
                 )
                 from_str = from_date.strftime('%Y-%m-%d')
                 to_str = to_date.strftime('%Y-%m-%d')

@@ -35,15 +35,16 @@ class CatalystAnalysis(BaseModel):
     def normalize_confidence(cls, value):
         if not isinstance(value, str):
             return "No clear catalyst"
+        confidence_options = {
+            "high":"High",
+            "alta": "High",
+            "medium": "Medium",
+            "media": "Medium",
+            "low": "Low",
+            "baja": "Low"
+        }
         v = value.strip().lower()
-        if "high" in v or "alta" in v:
-            return "High"
-        if "medium" in v or "media" in v:
-            return "Medium"
-        if "low" in v or "baja" in v:
-            return "Low"
-        return "No clear catalyst"
-
+        return confidence_options.get(v,"No clear catalyst")
 
 class AIAnalyzer:
     def __init__(self, api_key, base_url, model):
